@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "resources": [
+    {
+      "type": "schema",
+      "name": "leticia_azure_classic_2.global_control_tower",
+      "id": "leticia_azure_classic_2.global_control_tower",
+      "created_at": "2026-04-30T16:34:00.220052+00:00",
+      "updated_at": "2026-04-30T16:34:00.220052+00:00"
+    },
+    {
+      "type": "schema",
+      "name": "leticia_azure_classic_2.masking",
+      "id": "leticia_azure_classic_2.masking",
+      "created_at": "2026-04-30T16:34:05.650439+00:00",
+      "updated_at": "2026-04-30T16:34:05.650439+00:00"
+    },
+    {
+      "type": "schema",
+      "name": "leticia_azure_classic_2.motz_demo",
+      "id": "leticia_azure_classic_2.motz_demo",
+      "created_at": "2026-04-30T16:34:11.173359+00:00",
+      "updated_at": "2026-04-30T16:34:11.173359+00:00"
+    },
+    {
+      "type": "schema",
+      "name": "leticia_azure_classic_2.novo_schema",
+      "id": "leticia_azure_classic_2.novo_schema",
+      "created_at": "2026-04-30T16:34:16.330803+00:00",
+      "updated_at": "2026-04-30T16:34:16.330803+00:00"
+    },
+    {
+      "type": "schema",
+      "name": "leticia_azure_classic_2.app_dbx_account_team",
+      "id": "leticia_azure_classic_2.app_dbx_account_team",
+      "created_at": "2026-04-30T16:34:25.917660+00:00",
+      "updated_at": "2026-04-30T16:34:25.917660+00:00"
+    },
+    {
+      "type": "schema",
+      "name": "leticia_azure_classic_2.new-app",
+      "id": "leticia_azure_classic_2.new-app",
+      "created_at": "2026-04-30T16:34:30.342734+00:00",
+      "updated_at": "2026-04-30T16:34:30.342734+00:00"
+    },
+    {
+      "type": "volume",
+      "name": "leticia_azure_classic_2.masking.files",
+      "id": "leticia_azure_classic_2.masking.files",
+      "created_at": "2026-04-30T17:16:47.307983+00:00",
+      "updated_at": "2026-04-30T17:16:47.307983+00:00"
+    },
+    {
+      "type": "volume",
+      "name": "leticia_azure_classic_2.masking.notebooks",
+      "id": "leticia_azure_classic_2.masking.notebooks",
+      "created_at": "2026-04-30T17:16:48.658028+00:00",
+      "updated_at": "2026-04-30T17:16:48.658028+00:00"
+    },
+    {
+      "type": "volume",
+      "name": "leticia_azure_classic_2.vw_demo.fenabrave_pdfs",
+      "id": "leticia_azure_classic_2.vw_demo.fenabrave_pdfs",
+      "created_at": "2026-04-30T17:16:50.038866+00:00",
+      "updated_at": "2026-04-30T17:16:50.038866+00:00"
+    },
+    {
+      "type": "volume",
+      "name": "leticia_azure_classic_2.vw_demo.manual_gol_images",
+      "id": "leticia_azure_classic_2.vw_demo.manual_gol_images",
+      "created_at": "2026-04-30T17:16:51.436453+00:00",
+      "updated_at": "2026-04-30T17:16:51.436453+00:00"
+    },
+    {
+      "type": "volume",
+      "name": "leticia_azure_classic_2.vw_demo.manual_gol_raw",
+      "id": "leticia_azure_classic_2.vw_demo.manual_gol_raw",
+      "created_at": "2026-04-30T17:16:52.541326+00:00",
+      "updated_at": "2026-04-30T17:16:52.541326+00:00"
+    },
+    {
+      "type": "job",
+      "name": "Masking PII - Cadastro Funcionarios",
+      "id": "366202437000493",
+      "created_at": "2026-04-30T17:19:36.359448+00:00",
+      "updated_at": "2026-04-30T17:19:36.359448+00:00"
+    },
+    {
+      "type": "job",
+      "name": "GCT - Data Collection Pipeline",
+      "id": "641993506436788",
+      "created_at": "2026-04-30T17:19:48.503307+00:00",
+      "updated_at": "2026-04-30T17:19:48.503307+00:00"
+    },
+    {
+      "type": "job",
+      "name": "Process Drive Meetings",
+      "id": "250309861068496",
+      "created_at": "2026-04-30T17:19:50.647933+00:00",
+      "updated_at": "2026-04-30T17:19:50.647933+00:00"
+    },
+    {
+      "type": "job",
+      "name": "account-team-process-meeting-notes",
+      "id": "687260928394305",
+      "created_at": "2026-04-30T17:19:52.905692+00:00",
+      "updated_at": "2026-04-30T17:19:52.905692+00:00"
+    },
+    {
+      "type": "job",
+      "name": "vw_demo_seed_all_tables",
+      "id": "698234416232979",
+      "created_at": "2026-04-30T17:20:07.935037+00:00",
+      "updated_at": "2026-04-30T17:20:07.935037+00:00"
+    },
+    {
+      "type": "job",
+      "name": "vw_demo_parse_fenabrave",
+      "id": "734221961627681",
+      "created_at": "2026-04-30T17:20:10.078197+00:00",
+      "updated_at": "2026-04-30T17:20:10.078197+00:00"
+    }
+  ]
+}
