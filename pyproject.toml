@@ -18,6 +18,7 @@ dependencies = [
   "mlflow>=2.15.0",
   "databricks-openai>=0.5.0",
   "pydantic>=2.5.0",
+  "psycopg[binary]>=3.0",
 ]
 
 [project.optional-dependencies]

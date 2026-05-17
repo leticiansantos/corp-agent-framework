@@ -82,7 +82,7 @@ class ConfigDrivenAgent(CorpAgent):
             prompt_template = load_prompt(prompt_name, prompt_alias) if prompt_name else ""
 
             tools_enabled = cfg.get("tools_enabled") or []
-            tool_specs = self.tool_loader.load_many(tools_enabled) if tools_enabled else []
+            tool_specs = self.tool_loader.load_many(tools_enabled, environment=cfg.get("environment")) if tools_enabled else []
 
             system_prompt = self._build_system_prompt(prompt_template, cfg)
             model = cfg.get("model") or "databricks-claude-sonnet-4-6"

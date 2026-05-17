@@ -1,66 +1,51 @@
-
-from ._auth import _build_workspace_client
 from .tools import ToolSpec
+from . import _pg
 
 
 class ToolConfigLoader:
     """
-    Loads tool specifications from a Unity Catalog table (tools_config).
-    Only loads tools with status = 'active'.
+    Loads tool specifications from Lakebase (PostgreSQL) tools_config table.
+    Only loads tools with status = 'active' and matching environment.
 
-    This replaces the in-memory ToolRegistry for the production serving path.
-    Domain teams register tools by inserting rows into the table;
-    the platform team approves them by setting status = 'active'.
+    The table_name and warehouse_id parameters are kept for backward compatibility
+    but are no longer used — data is read from Lakebase via LAKEBASE_* env vars.
+    warehouse_id is still referenced by ConfigDrivenAgent for Genie SQL execution.
     """
 
-    def __init__(self, table_name: str = "main.agents.tools_config", warehouse_id: str | None = None):
-        self.table_name = table_name
-        self.warehouse_id = warehouse_id
-        self._w = None  # lazy
+    def __init__(self, table_name: str = "tools_config", warehouse_id: str | None = None):
+        self.table_name = table_name      # unused, kept for compat
+        self.warehouse_id = warehouse_id  # still used by Genie executor for SQL
 
-    @property
-    def w(self):
-        if self._w is None:
-            self._w = _build_workspace_client()
-        return self._w
-
-    def load_many(self, tool_names: list[str]) -> list[ToolSpec]:
-        """Load active ToolSpecs for the given tool names."""
+    def load_many(self, tool_names: list[str], environment: str | None = None) -> list[ToolSpec]:
+        """Load active ToolSpecs for the given tool names, filtered by environment."""
         if not tool_names:
             return []
-        names_str = ", ".join(f"'{n}'" for n in tool_names)
-        query = f"""
-            SELECT tool_name, kind, ref, description
-            FROM {self.table_name}
-            WHERE tool_name IN ({names_str}) AND status = 'active'
-        """
-        response = self.w.statement_execution.execute_statement(
-            warehouse_id=self.warehouse_id,
-            statement=query,
-            wait_timeout="30s",
+        placeholders = ", ".join(["%s"] * len(tool_names))
+        sql = (
+            f"SELECT tool_name, kind, ref, description FROM tools_config"
+            f" WHERE tool_name IN ({placeholders}) AND status = 'active'"
         )
-        data_array = (response.result and response.result.data_array) or []
-        if not data_array:
-            missing = set(tool_names)
+        params: list = list(tool_names)
+        if environment:
+            sql += " AND environment = %s"
+            params.append(environment)
+
+        rows = _pg.execute(sql, tuple(params))
+        if not rows:
             raise ValueError(
-                f"No active tools found for: {missing}. "
-                f"Check that tools exist in {self.table_name} with status='active'."
+                f"No active tools found for: {set(tool_names)}. "
+                f"Check that tools exist in tools_config with status='active'."
             )
-        columns = [col.name for col in response.manifest.schema.columns]
-        loaded = {row[0] for row in data_array}
+        loaded = {r["tool_name"] for r in rows}
         missing = set(tool_names) - loaded
         if missing:
-            raise ValueError(
-                f"Tools not found or not active: {missing}. "
-                f"Check {self.table_name}."
-            )
+            raise ValueError(f"Tools not found or not active: {missing}.")
         return [
             ToolSpec(
-                name=row_dict["tool_name"],
-                kind=row_dict["kind"],
-                ref=row_dict["ref"],
-                description=row_dict.get("description"),
+                name=r["tool_name"],
+                kind=r["kind"],
+                ref=r["ref"],
+                description=r.get("description"),
             )
-            for row in data_array
-            for row_dict in [dict(zip(columns, row))]
+            for r in rows
         ]
