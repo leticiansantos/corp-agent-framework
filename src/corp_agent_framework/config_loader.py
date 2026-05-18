@@ -14,10 +14,12 @@ class AgentConfigLoader:
         table_name: str = "agents_config",
         warehouse_id: str | None = None,
         environment: str | None = None,
+        domain: str | None = None,
     ):
         self.table_name = table_name      # unused, kept for compat
         self.warehouse_id = warehouse_id  # unused, kept for compat
         self.environment = environment    # when set, only agents with this environment are served
+        self.domain = domain              # when set, only agents belonging to this domain are served
         self._w = None  # lazy: WorkspaceClient holds runtime objects that break cloudpickle
 
     @property
@@ -33,6 +35,9 @@ class AgentConfigLoader:
         if self.environment:
             sql += " AND environment = %s"
             params.append(self.environment)
+        if self.domain:
+            sql += " AND domain = %s"
+            params.append(self.domain)
         row = _pg.execute_one(sql, tuple(params))
         if row is None:
             raise ValueError(f"Agent '{agent_id}' not found in agents_config")

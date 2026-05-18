@@ -16,8 +16,8 @@ class ToolConfigLoader:
         self.table_name = table_name      # unused, kept for compat
         self.warehouse_id = warehouse_id  # still used by Genie executor for SQL
 
-    def load_many(self, tool_names: list[str], environment: str | None = None) -> list[ToolSpec]:
-        """Load active ToolSpecs for the given tool names, filtered by environment."""
+    def load_many(self, tool_names: list[str], environment: str | None = None, domain: str | None = None) -> list[ToolSpec]:
+        """Load active ToolSpecs for the given tool names, filtered by environment and domain."""
         if not tool_names:
             return []
         placeholders = ", ".join(["%s"] * len(tool_names))
@@ -29,6 +29,9 @@ class ToolConfigLoader:
         if environment:
             sql += " AND environment = %s"
             params.append(environment)
+        if domain:
+            sql += " AND domain = %s"
+            params.append(domain)
 
         rows = _pg.execute(sql, tuple(params))
         if not rows:

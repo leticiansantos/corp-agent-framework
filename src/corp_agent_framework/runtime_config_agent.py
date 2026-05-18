@@ -45,14 +45,17 @@ class ConfigDrivenAgent(CorpAgent):
         tools_table: str = "main.agents.tools_config",
         warehouse_id: str | None = None,
         environment: str | None = None,
+        domain: str | None = None,
     ):
         super().__init__(name="config_driven_agent")
         self.loader = AgentConfigLoader(
             table_name=config_table,
             warehouse_id=warehouse_id,
             environment=environment,
+            domain=domain,
         )
         self.tool_loader = ToolConfigLoader(table_name=tools_table, warehouse_id=warehouse_id)
+        self._domain = domain
         self._llm = None  # lazy: initialized on first inference call, not at log_model time
 
     @property
@@ -82,7 +85,7 @@ class ConfigDrivenAgent(CorpAgent):
             prompt_template = load_prompt(prompt_name, prompt_alias) if prompt_name else ""
 
             tools_enabled = cfg.get("tools_enabled") or []
-            tool_specs = self.tool_loader.load_many(tools_enabled, environment=cfg.get("environment")) if tools_enabled else []
+            tool_specs = self.tool_loader.load_many(tools_enabled, environment=cfg.get("environment"), domain=self._domain) if tools_enabled else []
 
             system_prompt = self._build_system_prompt(prompt_template, cfg)
             model = cfg.get("model") or "databricks-claude-sonnet-4-6"
