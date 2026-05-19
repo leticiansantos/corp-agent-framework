@@ -84,7 +84,7 @@ def main():
     import json
     from corp_agent_framework.runtime_config_agent import ConfigDrivenAgent
     from corp_agent_framework.config_loader import AgentConfigLoader
-    from mlflow.types.responses import ResponsesAgentRequest
+    from mlflow.types.responses import ResponsesAgentRequest, ResponseTextDeltaEvent, ResponseCompletedEvent
 
     if not args.mock_pg:
         loader = AgentConfigLoader(environment=args.env, domain=args.domain)
@@ -100,22 +100,17 @@ def main():
     )
 
     print(f"\n→ Invoking agent '{args.agent}' with: {args.message!r}\n")
-    response = agent.predict(request)
 
-    print(f"[debug] response.output = {response.output!r}\n")
+    final_text = []
+    for event in agent.predict_stream(request):
+        if isinstance(event, ResponseTextDeltaEvent):
+            print(event.delta, end="", flush=True)
+            final_text.append(event.delta)
+        elif isinstance(event, ResponseCompletedEvent):
+            pass  # completion marker — text already printed via deltas
 
-    for item in response.output:
-        if isinstance(item, dict):
-            if item.get("type") == "message":
-                for c in item.get("content", []):
-                    text = c.get("text", "") if isinstance(c, dict) else getattr(c, "text", "")
-                    print("Agent:", text)
-        else:
-            item_type = getattr(item, "type", "")
-            if item_type == "message":
-                for c in getattr(item, "content", []):
-                    text = c.get("text", "") if isinstance(c, dict) else getattr(c, "text", "")
-                    print("Agent:", text)
+    if not any(t.strip() for t in final_text):
+        print("(sem resposta)")
 
 
 if __name__ == "__main__":

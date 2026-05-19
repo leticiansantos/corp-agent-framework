@@ -1,8 +1,15 @@
 import json
 import time
+from typing import Iterator
 
 import mlflow
-from mlflow.types.responses import ResponsesAgentRequest, ResponsesAgentResponse
+from mlflow.types.responses import (
+    ResponseCompletedEvent,
+    ResponseTextDeltaEvent,
+    ResponsesAgentRequest,
+    ResponsesAgentResponse,
+    ResponsesAgentStreamEvent,
+)
 
 from .base_agent import CorpAgent, _SafeSpan
 from .config_loader import AgentConfigLoader
@@ -109,6 +116,153 @@ class ConfigDrivenAgent(CorpAgent):
             )
             span.set_outputs({"response": text})
             return result
+
+    # ------------------------------------------------------------------
+    # Streaming predict
+    # ------------------------------------------------------------------
+
+    def predict_stream(
+        self, request: ResponsesAgentRequest
+    ) -> Iterator[ResponsesAgentStreamEvent]:
+        """
+        Streaming version: emits a status message when each tool starts executing,
+        then streams the final answer text, and closes with ResponseCompletedEvent.
+        """
+        item_id = "out-stream-1"
+        accumulated = []
+
+        for event in self._run_agent_stream(request, item_id):
+            if isinstance(event, ResponseTextDeltaEvent):
+                accumulated.append(event.delta)
+            yield event
+
+        full_text = "".join(accumulated)
+        yield ResponseCompletedEvent(
+            response=ResponsesAgentResponse(
+                output=[{
+                    "id": item_id,
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": full_text}],
+                }]
+            )
+        )
+
+    def _run_agent_stream(
+        self, request: ResponsesAgentRequest, item_id: str
+    ) -> Iterator[ResponsesAgentStreamEvent]:
+        agent_id = (request.custom_inputs or {}).get("agent_id")
+        if not agent_id:
+            yield ResponseTextDeltaEvent(
+                item_id=item_id,
+                delta="Erro: 'agent_id' é obrigatório em custom_inputs.",
+            )
+            return
+
+        cfg = self.loader.load(agent_id)
+
+        prompt_name = cfg.get("prompt_name")
+        prompt_alias = cfg.get("prompt_alias") or "dev"
+        prompt_template = load_prompt(prompt_name, prompt_alias) if prompt_name else ""
+
+        tools_enabled = cfg.get("tools_enabled") or []
+        tool_specs = (
+            self.tool_loader.load_many(
+                tools_enabled,
+                environment=cfg.get("environment"),
+                domain=self._domain,
+            )
+            if tools_enabled
+            else []
+        )
+
+        system_prompt = self._build_system_prompt(prompt_template, cfg)
+        model = cfg.get("model") or "databricks-claude-sonnet-4-6"
+
+        if _use_chat_completions(model):
+            tools_cc, uc_toolkit, vs_map, genie_map, agent_call_map = self._build_tools_cc(tool_specs)
+            messages = [{"role": "system", "content": system_prompt}] + self._to_cc_messages(request.input)
+            yield from self._agentic_loop_cc_stream(
+                messages, tools_cc, uc_toolkit, vs_map, genie_map, agent_call_map, model, item_id
+            )
+        else:
+            # Responses API models: no per-tool streaming, fall back to non-streaming
+            api_tools, uc_toolkit, agent_call_map = self._build_tools_responses(tool_specs)
+            messages = [{"role": "system", "content": system_prompt}] + list(request.input or [])
+            text = self._agentic_loop_responses(messages, api_tools, uc_toolkit, model, agent_call_map)
+            yield ResponseTextDeltaEvent(item_id=item_id, delta=text)
+
+    def _tool_status(self, name: str, vs_map: dict, genie_map: dict, agent_call_map: dict) -> str:
+        if name in vs_map:
+            return f"Pesquisando na base de conhecimento ({name})...\n"
+        if name in genie_map:
+            return f"Consultando Genie ({name})...\n"
+        if agent_call_map and name in agent_call_map:
+            return f"Consultando agente ({name})...\n"
+        return f"Executando ferramenta ({name})...\n"
+
+    def _agentic_loop_cc_stream(
+        self,
+        messages: list[dict],
+        tools_cc: list[dict],
+        uc_toolkit: object,
+        vs_map: dict[str, str],
+        genie_map: dict[str, str],
+        agent_call_map: dict[str, str] | None,
+        model: str,
+        item_id: str,
+    ) -> Iterator[ResponsesAgentStreamEvent]:
+        for _ in range(_MAX_TOOL_ITERATIONS):
+            kwargs: dict = {"model": model, "messages": messages}
+            if tools_cc:
+                kwargs["tools"] = tools_cc
+
+            response = self.llm.chat.completions.create(**kwargs)
+            msg = response.choices[0].message
+            tool_calls = getattr(msg, "tool_calls", None) or []
+
+            if not tool_calls:
+                yield ResponseTextDeltaEvent(item_id=item_id, delta=msg.content or "")
+                return
+
+            messages = messages + [msg]
+            tool_results: list[dict] = []
+
+            for tc in tool_calls:
+                name = tc.function.name
+                raw_args = tc.function.arguments
+                args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+
+                yield ResponseTextDeltaEvent(
+                    item_id=item_id,
+                    delta=self._tool_status(name, vs_map, genie_map, agent_call_map or {}),
+                )
+
+                try:
+                    if name in vs_map:
+                        result = self._exec_vector_search(vs_map[name], args.get("query", str(args)))
+                    elif name in genie_map:
+                        result = self._exec_genie(genie_map[name], args.get("question", str(args)))
+                    elif agent_call_map and name in agent_call_map:
+                        result = self._call_sub_agent(agent_call_map[name], args.get("message", str(args)))
+                    elif uc_toolkit:
+                        result = uc_toolkit.execute(name, args)
+                    else:
+                        result = {"error": f"No handler for tool {name}"}
+                except Exception as e:
+                    result = {"error": str(e)}
+
+                tool_results.append({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": json.dumps(result) if not isinstance(result, str) else result,
+                })
+
+            messages = messages + tool_results
+
+        yield ResponseTextDeltaEvent(
+            item_id=item_id, delta="[Limite de iterações de ferramentas atingido]"
+        )
 
     # ------------------------------------------------------------------
     # Input conversion
