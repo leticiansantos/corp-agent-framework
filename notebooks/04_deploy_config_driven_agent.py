@@ -12,6 +12,12 @@
 # MAGIC 1. Tabelas `agents_config` e `tools_config` criadas (`sql/corp_agent_tables.sql`)
 # MAGIC 2. Pelo menos um agente com `status='active'` em `agents_config`
 # MAGIC 3. Tools correspondentes com `status='active'` em `tools_config`
+# MAGIC 4. Secrets configurados no scope `corp-agent-framework`:
+# MAGIC    - `workspace-host`     — URL do workspace Databricks
+# MAGIC    - `sp-token`           — PAT do service principal (deve ter acesso ao Lakebase)
+# MAGIC    - `lakebase-host`      — `read_write_dns` da instância Lakebase (ex: `ep-xxx.database.us-east-1.cloud.databricks.com`)
+# MAGIC    - `lakebase-database`  — nome do banco (ex: `databricks_postgres`)
+# MAGIC    - `lakebase-username`  — email/display-name do SP que tem acesso ao Lakebase
 
 # COMMAND ----------
 
@@ -114,6 +120,8 @@ with mlflow.start_run(run_name="corp-config-driven-agent-deploy") as run:
             "databricks-openai>=0.5.0",
             "mlflow>=2.15.0",
             "pydantic>=2.5.0",
+            "psycopg[binary]>=3.0",          # required by _pg.py for Lakebase connections
+            "requests>=2.31.0",
         ],
         registered_model_name=MODEL_NAME,
         resources=[
@@ -161,6 +169,14 @@ endpoint_config = EndpointCoreConfigInput(
                 # MLFLOW_EXPERIMENT_ID (numeric) is more reliable than NAME.
                 "ENABLE_MLFLOW_TRACING": "true",
                 "MLFLOW_EXPERIMENT_ID": EXPERIMENT_ID,
+                # Lakebase (PostgreSQL) connection — used by _pg.py to load
+                # agents_config and tools_config at inference time.
+                # LAKEBASE_HOST   : read_write_dns of the Lakebase Autoscale instance
+                # LAKEBASE_USERNAME: email/display-name of the SP (must have access to the instance)
+                # The password is obtained automatically from DATABRICKS_TOKEN above.
+                "LAKEBASE_HOST":     "{{secrets/corp-agent-framework/lakebase-host}}",
+                "LAKEBASE_DATABASE": "{{secrets/corp-agent-framework/lakebase-database}}",
+                "LAKEBASE_USERNAME": "{{secrets/corp-agent-framework/lakebase-username}}",
             },
         )
     ],

@@ -4,9 +4,8 @@ from . import _pg
 
 class AgentConfigLoader:
     """
-    Loads agent configuration from Lakebase (PostgreSQL) agents_config table.
-    The table_name and warehouse_id parameters are kept for backward compatibility
-    but are no longer used — data is read from Lakebase via LAKEBASE_* env vars.
+    Loads agent configuration from Lakebase (PostgreSQL) agents_config table
+    via psycopg (direct TCP connection).
     """
 
     def __init__(
@@ -30,18 +29,22 @@ class AgentConfigLoader:
         return self._w
 
     def load(self, agent_id: str) -> dict:
-        sql = "SELECT * FROM agents_config WHERE agent_id = %s AND status IN ('active', 'certified')"
+        if not self.domain:
+            raise ValueError("AgentConfigLoader requires 'domain' to be set (per-domain schema)")
+
+        sql = (
+            f'SELECT * FROM "{self.domain}".agents_config'
+            f" WHERE agent_id = %s AND status IN ('active', 'certified')"
+        )
         params: list = [agent_id]
         if self.environment:
             sql += " AND environment = %s"
             params.append(self.environment)
-        if self.domain:
-            sql += " AND domain = %s"
-            params.append(self.domain)
         row = _pg.execute_one(sql, tuple(params))
+
         if row is None:
             raise ValueError(f"Agent '{agent_id}' not found in agents_config")
-        # tools_enabled is TEXT[] in PostgreSQL — psycopg3 returns it as a Python list already
+        # tools_enabled is TEXT[] in PostgreSQL — returned as Python list by both paths
         if row.get("tools_enabled") is None:
             row["tools_enabled"] = []
         return row
