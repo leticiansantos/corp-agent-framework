@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "corp-agent-framework"
-version = "0.3.14"
+version = "0.3.17"
 description = "Corporate agent framework for Databricks (ConfigDrivenAgent + UC + AI Gateway + Prompt Registry)."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -13,6 +13,7 @@ from mlflow.types.responses import (
 
 from .base_agent import CorpAgent, _SafeSpan
 from .config_loader import AgentConfigLoader
+from .guardrails import GuardrailRunner, _BLOCKED_RESPONSE
 from .prompts import load_prompt
 from .tool_config_loader import ToolConfigLoader
 from .tools import ToolSpec
@@ -86,6 +87,17 @@ class ConfigDrivenAgent(CorpAgent):
             span.set_inputs({"agent_id": agent_id, "messages": request.input or []})
 
             cfg = self.loader.load(agent_id)
+            guardrails = GuardrailRunner(cfg, domain=self._domain)
+
+            # --- Input guardrails ---
+            user_text = self._extract_user_text(request.input)
+            if user_text:
+                with _SafeSpan(name="guardrails:input", span_type="GUARDRAIL") as gr_span:
+                    gr_result = guardrails.run("input", user_text)
+                    gr_span.set_outputs({"passed": gr_result.passed, "reason": gr_result.reason})
+                    if not gr_result.passed:
+                        span.set_outputs({"blocked_by": "input_guardrail", "reason": gr_result.reason})
+                        return self._blocked_response(gr_result.reason)
 
             prompt_name = cfg.get("prompt_name")
             prompt_alias = cfg.get("prompt_alias") or "dev"
@@ -105,6 +117,15 @@ class ConfigDrivenAgent(CorpAgent):
                 api_tools, uc_toolkit, agent_call_map = self._build_tools_responses(tool_specs)
                 messages = [{"role": "system", "content": system_prompt}] + list(request.input or [])
                 text = self._agentic_loop_responses(messages, api_tools, uc_toolkit, model, agent_call_map)
+
+            # --- Output guardrails ---
+            with _SafeSpan(name="guardrails:output", span_type="GUARDRAIL") as gr_span:
+                gr_result = guardrails.run("output", text)
+                gr_span.set_outputs({"passed": gr_result.passed, "modified": gr_result.modified_content is not None})
+                if not gr_result.passed:
+                    text = _BLOCKED_RESPONSE
+                elif gr_result.modified_content is not None:
+                    text = gr_result.modified_content
 
             result = ResponsesAgentResponse(
                 output=[{
@@ -160,6 +181,15 @@ class ConfigDrivenAgent(CorpAgent):
             return
 
         cfg = self.loader.load(agent_id)
+        guardrails = GuardrailRunner(cfg, domain=self._domain)
+
+        # --- Input guardrails ---
+        user_text = self._extract_user_text(request.input)
+        if user_text:
+            gr_result = guardrails.run("input", user_text)
+            if not gr_result.passed:
+                yield ResponseTextDeltaEvent(item_id=item_id, delta=_BLOCKED_RESPONSE)
+                return
 
         prompt_name = cfg.get("prompt_name")
         prompt_alias = cfg.get("prompt_alias") or "dev"
@@ -182,14 +212,35 @@ class ConfigDrivenAgent(CorpAgent):
         if _use_chat_completions(model):
             tools_cc, uc_toolkit, vs_map, genie_map, agent_call_map = self._build_tools_cc(tool_specs)
             messages = [{"role": "system", "content": system_prompt}] + self._to_cc_messages(request.input)
-            yield from self._agentic_loop_cc_stream(
+            # Collect streamed text for output guardrails
+            collected = []
+            for event in self._agentic_loop_cc_stream(
                 messages, tools_cc, uc_toolkit, vs_map, genie_map, agent_call_map, model, item_id
-            )
+            ):
+                if isinstance(event, ResponseTextDeltaEvent):
+                    collected.append(event.delta)
+                else:
+                    yield event
+
+            full_text = "".join(collected)
+            gr_result = guardrails.run("output", full_text)
+            if not gr_result.passed:
+                yield ResponseTextDeltaEvent(item_id=item_id, delta=_BLOCKED_RESPONSE)
+            elif gr_result.modified_content is not None:
+                yield ResponseTextDeltaEvent(item_id=item_id, delta=gr_result.modified_content)
+            else:
+                yield ResponseTextDeltaEvent(item_id=item_id, delta=full_text)
         else:
-            # Responses API models: no per-tool streaming, fall back to non-streaming
             api_tools, uc_toolkit, agent_call_map = self._build_tools_responses(tool_specs)
             messages = [{"role": "system", "content": system_prompt}] + list(request.input or [])
             text = self._agentic_loop_responses(messages, api_tools, uc_toolkit, model, agent_call_map)
+
+            # --- Output guardrails ---
+            gr_result = guardrails.run("output", text)
+            if not gr_result.passed:
+                text = _BLOCKED_RESPONSE
+            elif gr_result.modified_content is not None:
+                text = gr_result.modified_content
             yield ResponseTextDeltaEvent(item_id=item_id, delta=text)
 
     def _tool_status(self, name: str, vs_map: dict, genie_map: dict, agent_call_map: dict) -> str:
@@ -684,6 +735,46 @@ class ConfigDrivenAgent(CorpAgent):
     # ------------------------------------------------------------------
     # Prompt assembly
     # ------------------------------------------------------------------
+
+    # ------------------------------------------------------------------
+    # Guardrail helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _extract_user_text(input_items) -> str:
+        """Extract the last user message text for guardrail evaluation."""
+        for m in reversed(list(input_items or [])):
+            if isinstance(m, dict):
+                if m.get("role") == "user":
+                    content = m.get("content", "")
+                    if isinstance(content, str):
+                        return content
+                    if isinstance(content, list):
+                        return " ".join(
+                            c.get("text", str(c)) if isinstance(c, dict) else str(c)
+                            for c in content
+                        )
+            else:
+                if getattr(m, "role", "") == "user":
+                    content = getattr(m, "content", "")
+                    if isinstance(content, str):
+                        return content
+                    if isinstance(content, list):
+                        return " ".join(
+                            getattr(c, "text", str(c)) for c in content
+                        )
+        return ""
+
+    @staticmethod
+    def _blocked_response(reason: str | None = None) -> ResponsesAgentResponse:
+        return ResponsesAgentResponse(
+            output=[{
+                "id": "blocked-0",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": _BLOCKED_RESPONSE}],
+            }]
+        )
 
     def _build_system_prompt(self, prompt_template: str, cfg: dict) -> str:
         return prompt_template or "You are a helpful assistant."

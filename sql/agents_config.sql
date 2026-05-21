@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS rodrigo_catalog_dev.agents.agents_config (
   serving_endpoint_name  STRING,             -- nome do endpoint (se dedicado)
   app_name               STRING,             -- nome do Databricks App (se aplicável)
 
+  -- Guardrails
+  guardrails_config      STRING,             -- JSON: {"disable_defaults": false, "input": [...], "output": [...], "tool": [...]}
+
   -- Ciclo de vida
   environment            STRING,             -- 'dev' | 'staging' | 'prod'
   status                 STRING,             -- 'draft' | 'evaluating' | 'approved' | 'deployed' | 'disabled'
