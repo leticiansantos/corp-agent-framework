@@ -384,15 +384,12 @@ class GuardrailRunner:
         self._guardrails = self._resolve(agent_config, domain)
 
     def _load_defaults(self, domain: str | None) -> list[dict]:
-        """Try loading defaults from Lakebase; fall back to hardcoded."""
+        """Try loading defaults from corp-client-agent API; fall back to hardcoded."""
         if not domain:
             return list(self.DEFAULT_GUARDRAILS)
         try:
-            from . import _pg
-            rows = _pg.execute(
-                f'SELECT stage, name, action, params, priority FROM "{domain}".guardrails_defaults'
-                " WHERE enabled = true ORDER BY priority",
-            )
+            from . import _api
+            rows = _api.get_guardrails(domain)
             if rows:
                 return [
                     {

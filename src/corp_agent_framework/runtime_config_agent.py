@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from typing import Iterator
 
@@ -11,6 +12,7 @@ from mlflow.types.responses import (
     ResponsesAgentStreamEvent,
 )
 
+from . import _api
 from .base_agent import CorpAgent, _SafeSpan
 from .config_loader import AgentConfigLoader
 from .guardrails import GuardrailRunner, _BLOCKED_RESPONSE
@@ -64,11 +66,19 @@ class ConfigDrivenAgent(CorpAgent):
         )
         self.tool_loader = ToolConfigLoader(table_name=tools_table, warehouse_id=warehouse_id)
         self._domain = domain
+        self._environment = environment
         self._llm = None  # lazy: initialized on first inference call, not at log_model time
 
     @property
     def llm(self):
         if self._llm is None:
+            # If DATABRICKS_HOST is not set, fetch workspace credentials from domain_envs via API
+            if not os.environ.get("DATABRICKS_HOST") and self._domain and self._environment:
+                env_cfg = _api.get_domain_env(self._domain, self._environment)
+                if env_cfg and env_cfg.get("workspace_url"):
+                    os.environ["DATABRICKS_HOST"] = env_cfg["workspace_url"].rstrip("/")
+                if env_cfg and env_cfg.get("token"):
+                    os.environ["DATABRICKS_TOKEN"] = env_cfg["token"]
             from databricks_openai import DatabricksOpenAI
             self._llm = DatabricksOpenAI()
         return self._llm

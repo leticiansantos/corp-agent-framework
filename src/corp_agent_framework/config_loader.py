@@ -1,11 +1,11 @@
 from ._auth import _build_workspace_client
-from . import _pg
+from . import _api
 
 
 class AgentConfigLoader:
     """
-    Loads agent configuration from Lakebase (PostgreSQL) agents_config table
-    via psycopg (direct TCP connection).
+    Loads agent configuration from corp-client-agent HTTP API.
+    Requires CORP_CLIENT_AGENT_URL env var set to the app's base URL.
     """
 
     def __init__(
@@ -32,19 +32,10 @@ class AgentConfigLoader:
         if not self.domain:
             raise ValueError("AgentConfigLoader requires 'domain' to be set (per-domain schema)")
 
-        sql = (
-            f'SELECT * FROM "{self.domain}".agents_config'
-            f" WHERE agent_id = %s AND status IN ('active', 'certified')"
-        )
-        params: list = [agent_id]
-        if self.environment:
-            sql += " AND environment = %s"
-            params.append(self.environment)
-        row = _pg.execute_one(sql, tuple(params))
+        row = _api.get_agent(self.domain, agent_id, self.environment)
 
         if row is None:
             raise ValueError(f"Agent '{agent_id}' not found in agents_config")
-        # tools_enabled is TEXT[] in PostgreSQL — returned as Python list by both paths
         if row.get("tools_enabled") is None:
             row["tools_enabled"] = []
         return row

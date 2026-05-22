@@ -1,12 +1,11 @@
 from .tools import ToolSpec
-from . import _pg
+from . import _api
 
 
 class ToolConfigLoader:
     """
-    Loads tool specifications from Lakebase (PostgreSQL) tools_config table
-    via psycopg (direct TCP connection).
-    Only loads tools with status = 'active' and matching environment.
+    Loads tool specifications from corp-client-agent HTTP API.
+    Requires CORP_CLIENT_AGENT_URL env var set to the app's base URL.
     warehouse_id is still used by ConfigDrivenAgent for Genie SQL execution.
     """
 
@@ -21,16 +20,7 @@ class ToolConfigLoader:
         if not domain:
             raise ValueError("ToolConfigLoader.load_many requires 'domain' (per-domain schema)")
 
-        placeholders = ", ".join(["%s"] * len(tool_names))
-        sql = (
-            f'SELECT tool_name, kind, ref, description FROM "{domain}".tools_config'
-            f" WHERE tool_name IN ({placeholders}) AND status = 'active'"
-        )
-        params: list = list(tool_names)
-        if environment:
-            sql += " AND environment = %s"
-            params.append(environment)
-        rows = _pg.execute(sql, tuple(params))
+        rows = _api.get_tools(domain, tool_names, environment)
 
         if not rows:
             raise ValueError(
